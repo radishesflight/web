@@ -353,6 +353,25 @@ export function getOperationLog(id) {
 }
 
 /**
+ * 一键清除部署数据(按时间范围)
+ * 后端会物理删除部署日志 + 代码包记录,并同步删对象存储(COS/OSS)里的数据包文件
+ * @param {{
+ *   start: string,        // 必填,'2026-11-01',含当天
+ *   end: string,          // 必填,'2026-11-24',含当天
+ *   clear_logs?: boolean,     // 是否清部署日志,默认 true
+ *   clear_packages?: boolean  // 是否清代码包(含对象存储文件),默认 true
+ * }} data
+ * @returns {Promise<{data: {logs_deleted: number, packages_deleted: number, objects_deleted: number, failed_objects: Array<{file_path: string, error: string}>}}>}
+ */
+export function clearDeployData(data) {
+  return request({
+    url: '/api/codeDeploy/operation-logs/clear',
+    method: 'post',
+    data
+  })
+}
+
+/**
  * 删除代码包(软删 DB + 删 OSS)
  * @param {number} id
  */

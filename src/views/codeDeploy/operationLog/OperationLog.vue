@@ -9,15 +9,17 @@
   数据来源:
     GET  /api/codeDeploy/operation-logs  分页 + 筛选
     GET  /api/codeDeploy/operation-logs/:id  详情
+    POST /api/codeDeploy/operation-logs/clear  一键清除部署数据(弹窗选时间范围)
 
   权限:菜单挂在 codeDeploy(menu_id=8)下,菜单 code=operationLog,
        op 105(GET list) + 106(GET detail),超管默认有。
 -->
 <script setup>
-import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Search, Refresh } from '@element-plus/icons-vue'
-import { getOperationLogs, getOperationLog } from '@/api/codeDeploy'
+import { ref, computed, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search, Refresh, Delete } from '@element-plus/icons-vue'
+import { useUserStore } from '@/stores/user'
+import { getOperationLogs, getOperationLog, clearDeployData } from '@/api/codeDeploy'
 
 // 事件类型选项(跟后端 service/operation_log.go 常量一致)
 const EVENT_OPTIONS = [
@@ -28,7 +30,8 @@ const EVENT_OPTIONS = [
   { value: 'download', label: '下载' },
   { value: 'project.sync', label: '同步项目' },
   { value: 'asset.sync', label: '同步资产' },
-  { value: 'sync.all', label: '一键同步' }
+  { value: 'sync.all', label: '一键同步' },
+  { value: 'clear', label: '清理' }
 ]
 
 // 筛选
@@ -49,6 +52,16 @@ const loading = ref(false)
 const drawerVisible = ref(false)
 const drawerLoading = ref(false)
 const drawerData = ref(null)
+
+// 一键清除部署数据
+const userStore = useUserStore()
+const canClear = computed(() => userStore.hasRoute('POST', '/api/codeDeploy/operation-logs/clear'))
+const clearDialogVisible = ref(false)
+const clearRange = ref([])        // [开始日期, 结束日期]
+const clearLogs = ref(true)       // 是否清部署日志
+const clearPackages = ref(true)   // 是否清代码包(含对象存储文件)
+const clearing = ref(false)
+const clearFailures = ref([])     // 对象文件删除失败的明细
 
 async function loadList() {
   loading.value = true
@@ -128,6 +141,67 @@ function resetFilter() {
   loadList()
 }
 
+// 打开清除弹窗:每次重置选项,避免沿用上一次的残留
+function openClearDialog() {
+  clearRange.value = []
+  clearLogs.value = true
+  clearPackages.value = true
+  clearFailures.value = []
+  clearDialogVisible.value = true
+}
+
+// 一键清除部署数据:弹窗选时间范围 + 勾选清除内容 + 二次确认
+async function doClear() {
+  if (!clearRange.value || clearRange.value.length !== 2) {
+    ElMessage.warning('请选择清除的时间范围')
+    return
+  }
+  if (!clearLogs.value && !clearPackages.value) {
+    ElMessage.warning('请至少选择一项清除内容')
+    return
+  }
+  const rangeText = clearRange.value[0] + ' ~ ' + clearRange.value[1]
+  try {
+    await ElMessageBox.confirm(
+      '确认清除 ' + rangeText + ' 的部署数据?' +
+      (clearPackages.value ? '代码包对应的对象存储文件(COS/OSS)会一并删除,' : '') +
+      '此操作不可恢复。',
+      '一键清除部署数据',
+      { confirmButtonText: '确认清除', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+
+  clearing.value = true
+  try {
+    const { data } = await clearDeployData({
+      start: clearRange.value[0],
+      end: clearRange.value[1],
+      clear_logs: clearLogs.value,
+      clear_packages: clearPackages.value
+    })
+    const result = data || {}
+    const failed = result.failed_objects || []
+    clearFailures.value = failed
+    const summary =
+      '已清除: 部署日志 ' + (result.logs_deleted || 0) + ' 条, 代码包 ' +
+      (result.packages_deleted || 0) + ' 个, 对象存储文件 ' + (result.objects_deleted || 0) + ' 个'
+    if (failed.length > 0) {
+      ElMessage.warning(summary + ';' + failed.length + ' 个文件删除失败(数据库记录已保留,可重试)')
+    } else {
+      ElMessage.success(summary)
+      clearDialogVisible.value = false
+    }
+    page.value = 1
+    loadList()
+  } catch (e) {
+    ElMessage.error('清除失败: ' + (e?.msg || e?.message || '网络异常'))
+  } finally {
+    clearing.value = false
+  }
+}
+
 onMounted(loadList)
 </script>
 
@@ -159,6 +233,7 @@ onMounted(loadList)
         <el-form-item>
           <el-button type="primary" :icon="Search" @click="() => { page = 1; loadList() }">查询</el-button>
           <el-button :icon="Refresh" @click="resetFilter">重置</el-button>
+          <el-button v-if="canClear" type="danger" :icon="Delete" @click="openClearDialog">一键清除部署数据</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -255,6 +330,42 @@ onMounted(loadList)
         </template>
       </div>
     </el-drawer>
+
+    <!-- 一键清除部署数据 -->
+    <el-dialog v-model="clearDialogVisible" title="一键清除部署数据" width="560px" :close-on-click-modal="false">
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="清除不可恢复:部署日志会被物理删除,代码包记录会删除,对象存储(COS/OSS)里的数据包文件也会一并删除。"
+      />
+      <el-form label-width="90px" class="clear-form">
+        <el-form-item label="时间范围" required>
+          <el-date-picker
+            v-model="clearRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            range-separator="至"
+          />
+        </el-form-item>
+        <el-form-item label="清除内容">
+          <el-checkbox v-model="clearLogs">部署日志(部署/上传/同步等操作记录)</el-checkbox>
+          <el-checkbox v-model="clearPackages">代码包记录 + 对象存储数据包文件</el-checkbox>
+        </el-form-item>
+      </el-form>
+      <div v-if="clearFailures.length" class="clear-failures">
+        <h4>以下文件删除失败(数据库记录已保留,可重试)</h4>
+        <ul>
+          <li v-for="(f, i) in clearFailures" :key="i">{{ f.file_path }} - {{ f.error }}</li>
+        </ul>
+      </div>
+      <template #footer>
+        <el-button @click="clearDialogVisible = false">取消</el-button>
+        <el-button type="danger" :loading="clearing" @click="doClear">确认清除</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -292,4 +403,16 @@ code {
   border-radius: 3px;
   font-size: 12px;
 }
+.clear-form { margin-top: 16px; }
+.clear-form :deep(.el-checkbox) { margin-bottom: 6px; }
+.clear-failures {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-size: 12px;
+}
+.clear-failures h4 { margin: 0 0 6px; font-size: 13px; }
+.clear-failures ul { margin: 0; padding-left: 18px; word-break: break-all; }
 </style>
