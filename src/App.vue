@@ -1,15 +1,19 @@
 <!--
   根组件
-  - 只是 <RouterView /> 容器
-  - 全局 reset 样式(html/body/#app 100% 高度)
+  - <el-config-provider> 挂中文语言包(全局生效)
+    · 日期组件的星期表头取自语言包的 datepicker.weeks(默认英文 sun/mon/...)
+    · 日期面板的月份标题取自 dayjs 的 locale(默认英文 "2026 November")
   - 业务布局在 layout/MainLayout.vue
 -->
 <script setup>
 import { RouterView } from 'vue-router'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 </script>
 
 <template>
-  <RouterView />
+  <el-config-provider :locale="zhCn">
+    <RouterView />
+  </el-config-provider>
 </template>
 
 <style>

@@ -22,6 +22,10 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+// dayjs 语言包:日期面板的月份标题取自这里(默认英文 "2026 November"),切成中文。
+// 星期表头(日一二三四五六)走 Element Plus 语言包,在 App.vue 用 el-config-provider 挂上
+import dayjs from 'dayjs'
+import 'dayjs/locale/zh-cn'
 // 全局主题覆盖(现代精修风),必须在 element-plus css 之后加载
 import './assets/theme.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
@@ -31,6 +35,8 @@ import router from './router'
 // 引入鉴权守卫(只是 import,beforeEach 注册在 router 创建时已完成)
 import './router/permission'
 import { useUserStore } from '@/stores/user'
+
+dayjs.locale('zh-cn')
 
 const app = createApp(App)
 

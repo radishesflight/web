@@ -186,7 +186,8 @@ async function doClear() {
     clearFailures.value = failed
     const summary =
       '已清除: 部署日志 ' + (result.logs_deleted || 0) + ' 条, 代码包 ' +
-      (result.packages_deleted || 0) + ' 个, 对象存储文件 ' + (result.objects_deleted || 0) + ' 个'
+      (result.packages_deleted || 0) + ' 个, 对象存储文件 ' + (result.objects_deleted || 0) + ' 个' +
+      (result.objects_missing ? '(其中 ' + result.objects_missing + ' 个文件原本就不存在)' : '')
     if (failed.length > 0) {
       ElMessage.warning(summary + ';' + failed.length + ' 个文件删除失败(数据库记录已保留,可重试)')
     } else {
